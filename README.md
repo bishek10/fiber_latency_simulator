@@ -2,6 +2,8 @@
 
 A Python/Streamlit tool that compares signal latency between **solid-core** (glass) and **hollow-core** (air) fiber optic cable — and shows just how close real-world fiber networks already are to the physical speed-of-light limit.
 
+**[Try the interactive version](https://bishek10.github.io/fiber_latency_simulator/)**
+
 ## The idea behind this
 
 This project started as a random thought mid-conversation, not a planned build.
@@ -18,7 +20,7 @@ I wasn't trying to invent anything. Just followed a "wait, why not" thought and 
 - Calculates theoretical latency (pure speed-of-light-in-medium math) and realistic latency (accounting for route curvature and signal amplifier overhead) for both solid-core and hollow-core fiber
 - Shows the percentage latency improvement hollow-core provides
 - Visualizes the "race" between the two mediums
-- Includes an interactive Shannon-Hartley bandwidth limit calculator *(in progress)*
+- Includes an interactive Shannon-Hartley bandwidth limit calculator (web version)
 
 ## The physics
 
@@ -27,10 +29,17 @@ I wasn't trying to invent anything. Just followed a "wait, why not" thought and 
 - Air has a refractive index of ~1.0003 — almost no slowdown at all, ~299,700 km/s
 - Real fiber routes aren't straight lines (they follow cable paths, ocean floors, existing infrastructure), and signal needs periodic amplification roughly every 80km — both factored into the "realistic" latency numbers here
 
+## What's new in v2
+
+- Interactive web version in `docs/`: spin a globe, pick two cities and watch the two signals race to scale
+- Shannon-Hartley data rate view with bandwidth and noise sliders
+- Fixed the amplifier delay: it was 0.02 ms each, about 130 times too high. It is now 0.00015 ms
+
 ## Tech stack
 
 - Python
 - Streamlit (UI)
+- JavaScript and canvas (web version, no build step)
 - Core modules: `haversine.py` (distance calc), `latency_calc.py` (physics/latency math), `app.py` (Streamlit interface)
 
 ## Running it locally
@@ -42,4 +51,4 @@ streamlit run app.py
 
 ## Status
 
-Actively in progress. Next up: Shannon-Hartley bandwidth tool, more realistic route modeling using actual submarine cable path data.
+Actively in progress. Next up: more realistic route modeling using actual submarine cable path data.

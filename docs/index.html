@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fiber latency race</title>
+<meta name="claude:search" content="Full-screen interactive globe that races light through hollow-core and glass fiber between two cities. Pick cities or tap them on a spinning Earth made of dots, watch two glowing arcs race, and compare arrival times. Includes a round-trip switch, a cable detour slider and a Shannon-Hartley data rate view. Black space look.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#030507;--ink:#fff;--dim:#a6b2bd;--glass:#36d399;--air:#fff;--line:#ffffff2e}
+*{box-sizing:border-box;min-width:0}html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Geist,"Helvetica Neue",Arial,sans-serif;overflow:hidden;-webkit-font-smoothing:antialiased}
+h1,h2,p{margin:0}button,select,input{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none}
+:focus-visible{outline:2px solid #fff;outline-offset:3px;border-radius:8px}.dim{color:var(--dim)}a{color:#fff}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+.stage{position:relative;height:100%;min-height:540px;overflow:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+.top{position:absolute;inset:0 0 auto;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:16px max(2.6vw,16px);pointer-events:none}.top>*{pointer-events:auto}
+h1{font-size:18px;font-weight:600}
+.tabs{display:flex;background:#ffffff14;border-radius:99px;padding:3px}.tabs button{min-height:38px;padding:0 15px;border-radius:99px;font-size:14px;color:var(--dim)}.tabs button[aria-pressed=true]{background:#fff;color:#000;font-weight:600}
+.dock{position:absolute;inset:auto 0 0;padding:70px max(2.6vw,16px) 22px;display:grid;grid-template-columns:1fr auto 1fr;align-items:end;gap:10px 28px;background:linear-gradient(#03050700,#030507d9 45%,#030507);pointer-events:none}.dock>*{pointer-events:auto}
+.num b{display:block;font-size:clamp(46px,7.4vw,100px);line-height:.95;font-weight:600;letter-spacing:-.05em;font-variant-numeric:tabular-nums}.num b small{font-size:.32em;letter-spacing:0;font-weight:500;margin-left:.18em}
+.num span{display:flex;align-items:center;gap:8px;font-size:15px}.num span::before{content:"";width:10px;height:10px;border-radius:9px;background:currentColor;box-shadow:0 0 14px currentColor}
+#g{color:var(--glass);text-align:right}#g span{justify-content:flex-end}.num span em{color:#fff;font-style:normal}
+.mid{text-align:center;display:grid;gap:8px;justify-items:center}
+.route{display:flex;align-items:center;justify-content:center;gap:6px}.city{position:relative;font-size:clamp(20px,2.3vw,30px);font-weight:600;line-height:44px;padding:0 6px;border-bottom:2px solid var(--line);white-space:nowrap}.city:hover{border-color:#fff}
+.city select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px}.city:focus-within{outline:2px solid #fff;outline-offset:3px;border-radius:6px}select option{color:#000;background:#fff}
+#swap{width:44px;height:44px;font-size:20px;color:var(--dim)}#swap:hover{color:#fff}
+#win{font-size:17px;min-height:26px}
+.ctl{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap}.ctl button{min-height:44px;padding:0 18px;border-radius:99px;background:#ffffff1a;font-size:15px}.ctl button:hover{background:#ffffff30}#replay{background:#fff;color:#000;font-weight:600}#rt[aria-pressed=true]{background:#ffffff40}
+@media(max-width:820px){.dock{grid-template-columns:1fr 1fr;gap:14px 12px}.mid{grid-column:1/-1;order:3}.num b{font-size:clamp(46px,14vw,76px)}}
+@media(max-width:480px){h1{display:none}.top{justify-content:center}}
+.sheet{position:absolute;inset:0;overflow:auto;background:#030507;padding:92px max(5vw,18px) 40px}.sheet[hidden]{display:none}.sheet>div{max-width:940px;margin:auto}h2{font-size:clamp(30px,5vw,52px);line-height:1.05;letter-spacing:-.035em;font-weight:600}
+</style>
+<main class="stage" id="stage">
+<canvas id="cv" role="img" aria-label="Globe with two glowing arcs racing between the chosen cities"></canvas>
+<div class="dock" id="dock">
+<div class="num" id="a"><b><i id="tA" style="font-style:normal">0.0</i><small>ms</small></b><span><em>Air core</em></span></div>
+<div class="mid"><p id="win" aria-live="polite"></p>
+<div class="route"><div class="city"><span id="fromT"></span><select id="from" aria-label="From"></select></div><button id="swap" aria-label="Swap cities">⇄</button><div class="city"><span id="toT"></span><select id="to" aria-label="To"></select></div></div>
+<div class="ctl"><button id="replay">Race</button><button id="rt" aria-pressed="false">Round trip</button></div></div>
+<div class="num" id="g"><b><i id="tG" style="font-style:normal">0.0</i><small>ms</small></b><span><em>Glass core</em></span></div>
+</div>
+<style>
+#pipe{display:block;width:100%;height:clamp(170px,30vh,260px);margin:22px 0 10px;border-radius:20px;background:#000;position:static;cursor:default}#cap{font-size:clamp(56px,11vw,120px);line-height:1;font-weight:600;letter-spacing:-.05em}#cap small{font-size:.32em;letter-spacing:0;margin-left:.2em}
+.pre{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}.pre button{min-height:44px;padding:0 18px;border-radius:99px;background:#ffffff1a;font-size:15px}.pre button[aria-pressed=true]{background:#fff;color:#000;font-weight:600}
+.sl{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:6px 36px;margin-top:18px}.sl div{display:flex;justify-content:space-between;font-size:15px}output{font-weight:600;font-variant-numeric:tabular-nums}input[type=range]{width:100%;height:44px;margin:0;accent-color:#fff;cursor:pointer}
+.how{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:26px 48px;margin-top:28px}.how b{display:block;font-size:19px;margin-bottom:3px}
+</style>
+<section class="sheet" id="sRate" hidden><div>
+<h2>How much fits through?</h2>
+<canvas id="pipe" role="img" aria-label="Bits flowing through a pipe. A wider pipe means more bandwidth, and more static means more noise."></canvas>
+<p id="cap"></p><p class="dim" style="max-width:60ch">The most data one signal can carry (the Shannon-Hartley limit). A wider pipe or less static lets more through.</p>
+<div class="pre" id="pre"></div>
+<div class="sl"><label for="bw"><div><span>Bandwidth</span><output id="bwO"></output></div><input type="range" id="bw" min="3" max="13" step="0.05"></label><label for="snr"><div><span>Signal above noise</span><output id="snrO"></output></div><input type="range" id="snr" min="0" max="50"></label></div>
+</div></section>
+<section class="sheet" id="sHow" hidden><div>
+<h2>Glass slows light down. Air barely does.</h2>
+<div class="sl" style="max-width:460px"><label for="det"><div><span>Extra distance real cables take</span><output id="detO"></output></div><input type="range" id="det" min="0" max="100" step="5"></label></div>
+<div class="how"><p class="dim"><b style="color:#fff">Distance</b>The shortest path over the Earth (haversine formula), plus the extra set above. 15% is a rough start, not a real cable map.</p>
+<p class="dim"><b style="color:#fff">Speed</b>299,792 km a second in a vacuum, divided by the refractive index: 1.46 for glass, 1.0003 for air.</p>
+<p class="dim"><b style="color:#fff">Amplifiers</b>One every 80 km, each adding about 0.15 microseconds. Hollow-core may need fewer, since a <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC12586140">2025 fiber</a> loses less signal than glass.</p>
+<p class="dim"><b style="color:#fff">Not included</b>Routers and the equipment at each end, so a real ping is higher.</p></div>
+<p class="dim" style="margin-top:32px">Built by Bishek Shrestha. <a href="https://github.com/bishek10/fiber_latency_simulator">Code</a>. Map: Natural Earth.</p>
+</div></section>
+<div class="top"><h1>Fiber latency race</h1><div class="tabs" id="tabs"><button data-v="race">Race</button><button data-v="rate">Data rate</button><button data-v="how">How it works</button></div></div>
+</main>
+<script src="land.js"></script>
+<script>{
+const $=i=>document.getElementById(i),TAU=Math.PI*2,rad=d=>d*Math.PI/180;
+const C={'Atlanta':[33.749,-84.388],'New York':[40.7128,-74.006],'Chicago':[41.8781,-87.6298],'Los Angeles':[34.0522,-118.2437],'Seattle':[47.6062,-122.3321],'Mexico City':[19.4326,-99.1332],'São Paulo':[-23.5505,-46.6333],'Buenos Aires':[-34.6037,-58.3816],'London':[51.5074,-.1278],'Frankfurt':[50.1109,8.6821],'Stockholm':[59.3293,18.0686],'Lagos':[6.5244,3.3792],'Cairo':[30.0444,31.2357],'Nairobi':[-1.2921,36.8219],'Cape Town':[-33.9249,18.4241],'Dubai':[25.2048,55.2708],'Mumbai':[19.076,72.8777],'Kathmandu':[27.7172,85.324],'Singapore':[1.3521,103.8198],'Hong Kong':[22.3193,114.1694],'Tokyo':[35.6762,139.6503],'Sydney':[-33.8688,151.2093]};
+const VAC=299792,IDX={glass:1.46,air:1.0003},AMP_KM=80,AMP_MS=.00015,EARTH=6371;
+const vec=(lat,lon)=>{lat=rad(lat);lon=rad(lon);return[Math.cos(lat)*Math.sin(lon),Math.sin(lat),Math.cos(lat)*Math.cos(lon)]};
+const V={};for(const n in C)V[n]=vec(...C[n]);
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+function dist(a,b){const[p,q]=C[a].map(rad),[r,s]=C[b].map(rad),h=Math.sin((r-p)/2)**2+Math.cos(p)*Math.cos(r)*Math.sin((s-q)/2)**2;return 2*EARTH*Math.atan2(Math.sqrt(h),Math.sqrt(1-h))}
+const ms=(km,m)=>km/(VAC/IDX[m])*1000+km/AMP_KM*AMP_MS;
+const S={from:'New York',to:'London',rt:false,det:15,bw:Math.log10(5e10),snr:20,p:2,v:'race'};
+const still=matchMedia('(prefers-reduced-motion:reduce)').matches,DUR=3600,COL={glass:[54,211,153],air:[255,255,255]};
+const cv=$('cv'),cx=cv.getContext('2d'),pv=$('pipe'),px=pv.getContext('2d');
+const D=new Float32Array(DOTS.length/2*3);for(let i=0;i<DOTS.length;i+=2){const v=vec(DOTS[i+1]/10,DOTS[i]/10);D.set(v,i/2*3)}
+let W=0,H=0,R=1,X=0,Y=0,lon=0,lat=0,vl=0,turn=null,T={air:1,glass:1},ang=1,t0=0,hover=null,setTo=true,drag=null,stars=[],sky=null;
+const glow={};for(const k in COL){const c=document.createElement('canvas');c.width=c.height=96;const g=c.getContext('2d'),q=g.createRadialGradient(48,48,0,48,48,48),s=COL[k].join();q.addColorStop(0,`rgba(${s},1)`);q.addColorStop(.12,`rgba(${s},.85)`);q.addColorStop(.35,`rgba(${s},.22)`);q.addColorStop(1,`rgba(${s},0)`);g.fillStyle=q;g.fillRect(0,0,96,96);glow[k]=c}
+let cl=1,sl=0,cp=1,sp=0;
+const cam=()=>{const a=rad(lon),b=rad(lat);cl=Math.cos(a);sl=Math.sin(a);cp=Math.cos(b);sp=Math.sin(b)};
+const pj=(x,y,z)=>{const x1=x*cl-z*sl,z1=x*sl+z*cl;return[x1,y*cp-z1*sp,y*sp+z1*cp]};
+const scr=v=>{const p=pj(v[0],v[1],v[2]);return[X+p[0]*R,Y-p[1]*R,p[2],p[0]*p[0]+p[1]*p[1]]};
+const seen=p=>p[2]>0||p[3]>1;
+function arc(u,k){const a=V[S.from],b=V[S.to],s=Math.sin(ang)||1e-6,i=Math.sin((1-u)*ang)/s,j=Math.sin(u*ang)/s,h=1+Math.sin(Math.PI*u)*(.04+ang*.13)*(k==='air'?1.35:.55);return scr([(a[0]*i+b[0]*j)*h,(a[1]*i+b[1]*j)*h,(a[2]*i+b[2]*j)*h])}
+const there=p=>S.rt?(p<=.5?p*2:2-p*2):p;
+function size(){const d=Math.min(devicePixelRatio||1,2);W=cv.clientWidth;H=cv.clientHeight;cv.width=W*d;cv.height=H*d;cx.setTransform(d,0,0,d,0,0);const narrow=W<821,dh=$('dock').offsetHeight-60;
+ if(narrow){const room=H-dh-64;R=Math.min(W*.47,room*.5);X=W/2;Y=64+room/2}else{R=Math.min(W*.33,H*.43);X=W/2;Y=H*.09+R}
+ stars=[];let s=7;const rnd=()=>(s=s*16807%2147483647)/2147483647;for(let i=0;i<W*H/3800;i++)stars.push([rnd()*W,rnd()*H,rnd()**3*1.5+.4,rnd()*.55+.12]);
+ sky=cx.createRadialGradient(X,Y,R*.96,X,Y,R*1.22);sky.addColorStop(0,'rgba(86,160,255,.5)');sky.addColorStop(.25,'rgba(70,140,250,.17)');sky.addColorStop(1,'rgba(60,120,255,0)')}
+function line(k,a,b,w,al){const c=COL[k].join(),n=56;let o=null;cx.lineWidth=w;cx.lineCap='round';for(let i=0;i<=n;i++){const u=a+(b-a)*i/n,p=arc(u,k);if(o&&seen(p)&&seen(o)){cx.strokeStyle=`rgba(${c},${typeof al==='function'?al(i/n):al})`;cx.beginPath();cx.moveTo(o[0],o[1]);cx.lineTo(p[0],p[1]);cx.stroke()}o=p}}
+function spark(k,u,r){const p=arc(u,k);if(seen(p))cx.drawImage(glow[k],p[0]-r,p[1]-r,r*2,r*2)}
+function label(n,big){const p=scr(V[n]);if(p[2]<.05)return;cx.font=(big?'600 17px ':'500 14px ')+'Geist, Arial, sans-serif';const w=cx.measureText(n).width,left=big&&scr(V[n===S.from?S.to:S.from])[0]>p[0]||p[0]+w+20>W,x=left&&p[0]-w-14>4?p[0]-w-14:p[0]+14;cx.lineWidth=5;cx.lineJoin='round';cx.strokeStyle='rgba(3,5,7,.8)';cx.strokeText(n,x,p[1]+18);cx.fillStyle='#fff';cx.fillText(n,x,p[1]+18)}
+function draw(now){cam();cx.globalCompositeOperation='source-over';cx.fillStyle='#030507';cx.fillRect(0,0,W,H);
+ cx.fillStyle='#fff';for(const s of stars){cx.globalAlpha=s[3];cx.fillRect(s[0],s[1],s[2],s[2])}cx.globalAlpha=1;
+ cx.fillStyle=sky;cx.beginPath();cx.arc(X,Y,R*1.22,0,TAU);cx.fill();
+ const b=cx.createRadialGradient(X-R*.4,Y-R*.5,R*.05,X,Y,R);b.addColorStop(0,'#17304f');b.addColorStop(.55,'#0a1626');b.addColorStop(1,'#050a13');cx.fillStyle=b;cx.beginPath();cx.arc(X,Y,R,0,TAU);cx.fill();
+ const bins=[[],[],[],[]],ds=Math.max(1.1,R/170);for(let i=0;i<D.length;i+=3){const x=D[i],y=D[i+1],z=D[i+2],x1=x*cl-z*sl,z1=x*sl+z*cl,z2=y*sp+z1*cp;if(z2<=.02)continue;bins[Math.min(3,z2*4|0)].push(X+x1*R,Y-(y*cp-z1*sp)*R)}
+ bins.forEach((q,i)=>{cx.fillStyle=['#33506f','#5479a0','#7ea6cf','#a9cdf0'][i];const s=ds*(.7+i*.16);for(let j=0;j<q.length;j+=2)cx.fillRect(q[j]-s/2,q[j+1]-s/2,s,s)});
+ cx.globalCompositeOperation='lighter';
+ const e=still?1e9:now-t0,t=Math.max(0,Math.min(1,e/DUR))*T.glass;
+ for(const k of['glass','air']){line(k,0,1,1,.18);const p=Math.min(1,t/T[k]);if(p>0){const u=there(p),back=S.rt&&p>.5;if(back)line(k,0,1,2,.4);const s=back?1:0;line(k,s,u,7,.13);line(k,s,u,2.4,i=>.35+.65*i);if(p<1){spark(k,u,34);spark(k,u,15)}}
+  if(e>DUR+250){const per=T[k]/T.glass*2600;for(let i=0;i<3;i++){const q=((e-DUR)/per+i/3)%1;const u=there(q);spark(k,u,15);line(k,u,Math.max(0,Math.min(1,u-(S.rt&&q>.5?-.07:.07))),3,i=>.9*(1-i))}}
+  const hit=e-(DUR*T[k]/T.glass);if(hit>0&&hit<900){const q=scr(V[S.rt?S.from:S.to]);if(q[2]>0){cx.strokeStyle=`rgba(${COL[k].join()},${1-hit/900})`;cx.lineWidth=2.5;cx.beginPath();cx.arc(q[0],q[1],8+hit/900*48,0,TAU);cx.stroke()}}}
+ cx.globalCompositeOperation='source-over';
+ for(const n in V){const p=scr(V[n]);if(p[2]<.05)continue;const s=n===S.from||n===S.to,h=n===hover;cx.beginPath();cx.arc(p[0],p[1],s?6:h?5:3.2,0,TAU);cx.fillStyle=s||h?'#fff':'#ffd9a0';cx.fill();if(s){cx.lineWidth=2;cx.strokeStyle='rgba(255,255,255,.45)';cx.beginPath();cx.arc(p[0],p[1],11,0,TAU);cx.stroke()}}
+ if(hover&&hover!==S.from&&hover!==S.to)label(hover);label(S.from,1);label(S.to,1);
+ $('tA').textContent=Math.min(t,T.air).toFixed(1);$('tG').textContent=t.toFixed(1);
+ const done=t>=T.glass,g=T.glass-T.air;$('win').textContent=done?`Air gets there ${g.toFixed(1)} ms sooner`:t>=T.air?'Air is there. Glass is still going.':'';}
+const ease=u=>u<.5?4*u*u*u:1-(-2*u+2)**3/2;
+let last=0;
+function frame(now){const dt=Math.min(50,now-last);last=now;
+ if(turn){const u=still?1:Math.min(1,(now-turn.t)/900),e=ease(u);lon=turn.a[0]+(turn.b[0]-turn.a[0])*e;lat=turn.a[1]+(turn.b[1]-turn.a[1])*e;if(u>=1)turn=null}else if(!drag&&Math.abs(vl)>.001){lon+=vl*dt;vl*=.95**(dt/16)}
+ if(S.v==='rate')flow(now);else if(W)draw(now);if(!still||turn||drag)requestAnimationFrame(frame);else frame.off=true}
+const wake=()=>{if(frame.off){frame.off=false;requestAnimationFrame(frame)}};
+function aim(){const a=V[S.from],b=V[S.to],m=[a[0]+b[0],a[1]+b[1],a[2]+b[2]],l=Math.hypot(...m)||1,o=[Math.atan2(m[0],m[2])*180/Math.PI,Math.asin(m[1]/l)*180/Math.PI*.8-9];let d=(o[0]-lon)%360;if(d>180)d-=360;if(d<-180)d+=360;return[lon+d,o[1]]}
+function go(move){ang=Math.acos(Math.max(-1,Math.min(1,dot(V[S.from],V[S.to]))));const km=dist(S.from,S.to)*(1+S.det/100)*(S.rt?2:1);T={air:ms(km,'air'),glass:ms(km,'glass')};
+ for(const k of['from','to']){$(k).value=S[k];$(k+'T').textContent=S[k];for(const o of $(k).options)o.disabled=o.value===S[k==='from'?'to':'from']}
+ $('rt').setAttribute('aria-pressed',S.rt);$('det').value=S.det;$('detO').textContent=S.det+'%';
+ const now=performance.now();vl=0;if(move)turn={t:now,a:[lon,lat],b:aim()};t0=now+(move?750:150);wake()}
+$('from').innerHTML=$('to').innerHTML=Object.keys(C).sort((a,b)=>a.localeCompare(b)).map(n=>`<option>${n}</option>`).join('');
+$('from').onchange=e=>{S.from=e.target.value;go(1)};$('to').onchange=e=>{S.to=e.target.value;go(1)};$('swap').onclick=()=>{[S.from,S.to]=[S.to,S.from];go(1)};
+$('replay').onclick=()=>go(1);$('rt').onclick=()=>{S.rt=!S.rt;go(0)};$('det').oninput=e=>{S.det=+e.target.value;go(0)};
+const near=e=>{const b=cv.getBoundingClientRect(),x=e.clientX-b.left,y=e.clientY-b.top;let o=null,m=e.pointerType==='touch'?28:16;for(const n in V){const p=scr(V[n]);if(p[2]<.05)continue;const d=Math.hypot(p[0]-x,p[1]-y);if(d<m){m=d;o=n}}return o};
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);drag={x:e.clientX,y:e.clientY,lx:e.clientX,lt:e.timeStamp,a:lon,b:lat,m:false};vl=0;wake()};
+cv.onpointermove=e=>{if(!drag){hover=near(e);cv.style.cursor=hover?'pointer':'';wake();return}const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(!drag.m&&Math.hypot(dx,dy)<6)return;drag.m=true;turn=null;const k=57/R;lon=drag.a-dx*k;lat=Math.max(-75,Math.min(75,drag.b+dy*k));const dt=e.timeStamp-drag.lt;if(dt>0)vl=-(e.clientX-drag.lx)*k/dt;drag.lx=e.clientX;drag.lt=e.timeStamp};
+cv.onpointerup=e=>{if(drag&&!drag.m){const n=near(e);if(n&&n!==S.from&&n!==S.to){S[setTo?'to':'from']=n;setTo=!setTo;go(1)}}drag=null};cv.onpointercancel=()=>drag=null;
+
+const PRE=[['Old phone line',3100,30],['Wi-Fi',2e7,25],['One fiber channel',5e10,20],['Whole fiber band',4.4e12,20]];
+const unit=(v,u)=>{const p=['','k','M','G','T','P'];let i=0;while(v>=999.5&&i<5){v/=1000;i++}return[v>=100?v.toFixed(0):v>=10?v.toFixed(0):v.toFixed(1),p[i]+u]};
+const cap=(b,d)=>b*Math.log2(1+10**(d/10));
+$('pre').innerHTML=PRE.map((p,i)=>`<button data-i="${i}">${p[0]}</button>`).join('');
+$('pre').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.p=+b.dataset.i;S.bw=Math.log10(PRE[S.p][1]);S.snr=PRE[S.p][2];rate()};
+$('bw').oninput=e=>{S.bw=+e.target.value;S.p=-1;rate()};$('snr').oninput=e=>{S.snr=+e.target.value;S.p=-1;rate()};
+function rate(){$('bw').value=S.bw;$('snr').value=S.snr;const b=S.p>=0?PRE[S.p][1]:10**S.bw,c=unit(cap(b,S.snr),'b/s'),w=unit(b,'Hz');$('cap').innerHTML=`${c[0]}<small>${c[1]}</small>`;$('bwO').textContent=w.join(' ');$('snrO').textContent=S.snr+' dB';for(const x of $('pre').children)x.setAttribute('aria-pressed',+x.dataset.i===S.p);wake()}
+const bits=[...Array(420)].map((_,i)=>({x:(i*.6180339)%1,y:((i*.7548776)%1)*2-1,v:.75+((i*.5698402)%1)*.5,g:"air"}));
+function flow(now){const d=Math.min(devicePixelRatio||1,2),w=pv.clientWidth,h=pv.clientHeight;if(!w)return;if(pv.width!==Math.round(w*d)||pv.height!==Math.round(h*d)){pv.width=Math.round(w*d);pv.height=Math.round(h*d)}px.setTransform(d,0,0,d,0,0);px.globalCompositeOperation='source-over';px.fillStyle='#000';px.fillRect(0,0,w,h);
+ const wide=(S.bw-3)/10,half=10+wide*(h/2-24),noise=1-S.snr/50,m=h/2,t=still?0:now/2600;
+ const g=px.createLinearGradient(0,m-half,0,m+half);g.addColorStop(0,'#2b63a8');g.addColorStop(.12,'#0b1d33');g.addColorStop(.88,'#0b1d33');g.addColorStop(1,'#2b63a8');px.fillStyle=g;px.fillRect(0,m-half,w,half*2);
+ px.globalCompositeOperation='lighter';const n=Math.round(10+wide*230*(.3+.7*S.snr/50)+S.snr*1.4);
+ for(let i=0;i<Math.min(n,bits.length);i++){const b=bits[i],x=((b.x+t*b.v)%1)*(w+60)-30,j=noise*noise*half*.5*Math.sin(now*.02*b.v+i),y=m+b.y*(half-8)+j;if(Math.abs(y-m)>half)continue;const r=9;px.globalAlpha=.95-noise*.4;px.drawImage(glow[b.g],x-r,y-r,r*2,r*2);px.globalAlpha=(.95-noise*.4)*.35;px.fillStyle=`rgb(${COL[b.g].join()})`;px.fillRect(x-26,y-1,26,2)}
+ px.globalAlpha=1;px.globalCompositeOperation='source-over';const q=noise*noise*w*half/60;for(let i=0;i<q;i++){px.fillStyle=`rgba(170,190,210,${.12+Math.random()*.3})`;px.fillRect(Math.random()*w,m-half+Math.random()*half*2,2,2)}}
+function view(v){S.v=v;$('sRate').hidden=v!=='rate';$('sHow').hidden=v!=='how';$('dock').inert=v!=='race';for(const b of $('tabs').children)b.setAttribute('aria-pressed',b.dataset.v===v);if(v==='race')go(0);wake()}
+$('tabs').onclick=e=>{const b=e.target.closest('button');if(b)view(b.dataset.v)};addEventListener('keydown',e=>{if(e.key==='Escape')view('race')});
+function boot(d){if(d&&C[d.from]&&C[d.to]&&d.from!==d.to)Object.assign(S,d);[lon,lat]=aim();if(!still)lon-=50;size();rate();view(S.v);if(S.v==='race')go(1);const ro=new ResizeObserver(()=>{size();wake()});ro.observe($('stage'));ro.observe($('dock'));requestAnimationFrame(frame)}
+const hot=window.claude?.hot;hot?.snapshot?.(()=>({...S}));hot?.ready?hot.ready(boot):boot(hot?.data);
+}</script>
+</body></html>

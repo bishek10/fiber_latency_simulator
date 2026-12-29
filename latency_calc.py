@@ -19,11 +19,12 @@ REFRACTIVE_INDEX = {
 ROUTE_OVERHEAD = 1.15
 
 # Every ~50-100km, signal needs amplification/regeneration.
-# Hollow-core currently needs ~10-20% more amplifiers than solid-core.
+# Each amplifier (EDFA) adds only ~0.15 microseconds, from the few tens of
+# metres of fiber inside it. Same value used for both mediums.
 AMPLIFIER_SPACING_KM = 80
 AMPLIFIER_DELAY_MS = {
-    "solid_core": 0.02,
-    "hollow_core": 0.024  # slightly higher overhead per amplifier today
+    "solid_core": 0.00015,
+    "hollow_core": 0.00015
 }
 
 
